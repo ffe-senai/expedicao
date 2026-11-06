@@ -3,7 +3,9 @@
  * Só gera frase quando algo MUDA — a telemetria chega a cada 500 ms e repetir tudo afogaria o feed.
  */
 import type { ExpeditionData } from "./store";
-import type { MachineStatus, RobotProgramStatus, Smart40Event } from "../contracts/contrato-smart40-v0.1";
+import type { MachineStatus, RobotProgramStatus } from "../contracts/contrato-smart40-v0.1";
+import type { ConsoleEvent } from "../contracts/events";
+import type { ProductionOrderMock } from "../mocks/fixtures";
 
 export type Station = "IHM" | "Robô" | "QR Code" | "Esteira" | "Expedição" | "Sistema";
 export type Severity = "info" | "alerta" | "critico";
@@ -26,6 +28,7 @@ export interface NarratorMemory {
   connection?: string;
   seenPieces: ReadonlySet<string>;
   ownCommands: ReadonlyMap<string, string>; // commandId -> action
+  orders?: readonly ProductionOrderMock[];
 }
 
 export const QUEUE_HIGH = 5;
@@ -57,7 +60,7 @@ const ACTION_PT: Record<string, string> = {
   ROBOT_PAUSE: "pausa do robô",
   SCAN_SIMULATED: "leitura de QR",
   ORDER_RELEASE: "liberação de ordem",
-  PALLETIZE: "fechamento de palete",
+  PALLETIZE: "esvaziamento do magazine",
   MOVE_LEFT: "movimento à esquerda",
   MOVE_RIGHT: "movimento à direita",
 };
@@ -69,7 +72,7 @@ const MODULE_STATION: Record<string, Station> = {
   expedition: "Expedição",
 };
 
-export function narrate(event: Smart40Event, mem: NarratorMemory): FeedItem | null {
+export function narrate(event: ConsoleEvent, mem: NarratorMemory): FeedItem | null {
   const base = { id: event.eventId, at: event.timestamp };
   switch (event.type) {
     case "machine.telemetry": {
@@ -80,7 +83,7 @@ export function narrate(event: Smart40Event, mem: NarratorMemory): FeedItem | nu
         return { ...base, station: "IHM", severity: "info", text: "Emergência liberada, aguardando o reset do operador" };
       if (d.status !== mem.machineStatus) {
         const sev: Severity = ["ALARM", "EMERGENCY", "SAFETY_FAULT"].includes(d.status) ? "critico" : d.status === "IDLE" || d.status === "UNKNOWN" ? "alerta" : "info";
-        const extra = d.status === "RUNNING" ? ` em modo ${d.mode === "AUTOMATIC" ? "automático" : d.mode === "MANUAL" ? "manual" : "manutenção"}` : "";
+        const extra = d.status === "RUNNING" && d.mode ? ` em modo ${d.mode === "AUTOMATIC" ? "automático" : d.mode === "MANUAL" ? "manual" : "manutenção"}` : "";
         return { ...base, station: "IHM", severity: sev, text: `Máquina ${STATUS_PT[d.status]}${extra}` };
       }
       return null;
@@ -104,10 +107,22 @@ export function narrate(event: Smart40Event, mem: NarratorMemory): FeedItem | nu
       const d = event.data as ExpeditionData; // palete pode faltar (simulador do professor)
       const full = !!d.pallet && d.pallet.currentCount >= d.pallet.capacity;
       if (full && !mem.palletFull)
-        return { ...base, station: "Expedição", severity: "alerta", text: `Palete cheio com ${d.pallet!.currentCount} peças. Feche o palete para liberar a fila` };
+        return { ...base, station: "Expedição", severity: "alerta", text: `Magazine da expedição cheio (${d.pallet!.currentCount} de ${d.pallet!.capacity}). Esvazie para liberar a fila` };
       const high = d.outputQueue >= QUEUE_HIGH;
       if (high && !mem.queueHigh)
         return { ...base, station: "Expedição", severity: "alerta", text: `${d.outputQueue} peças acumuladas na fila de saída` };
+      return null;
+    }
+    case "mes.orders":
+    case "mes.metrics":
+      return null; // atualizados a cada leitura; não viram frase
+    case "mes.order-event": {
+      const d = event.data;
+      if (d.componentId === 4 && d.step === "moved-in") return { ...base, station: "Expedição", severity: "info", text: `${d.trackingCode} chegou à expedição` };
+      if (d.step === "completed") {
+        const pos = mem.orders?.find((o) => o.code === d.trackingCode)?.position;
+        return { ...base, station: "Expedição", severity: "info", text: `Pedido ${d.trackingCode} finalizado${pos ? ` e guardado na posição ${pos}` : ""}` };
+      }
       return null;
     }
     case "command.requested": {

@@ -33,5 +33,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     environment: "jsdom",
     globals: true,
+    // o gateway tem os próprios testes (node --test), rodados dentro da pasta gateway/
+    exclude: ["**/node_modules/**", "gateway/**", "api-mes/**"],
   },
 }));

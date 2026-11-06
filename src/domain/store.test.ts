@@ -1,6 +1,6 @@
 import type { Smart40Event } from "../contracts/contrato-smart40-v0.1";
 import { buildCommand } from "../bus/eventBus";
-import { ACK_TIMEOUT_MS, FEED_LIMIT, HISTORY_LIMIT, initialState, isStale, reducer, SAMPLE_EVERY_MS, statusTimes, type ConsoleState } from "./store";
+import { ACK_TIMEOUT_MS, FEED_LIMIT, HISTORY_LIMIT, initialState, isStale, medianCycleMs, reducer, SAMPLE_EVERY_MS, statusTimes, type ConsoleState } from "./store";
 
 const T0 = Date.parse("2026-10-09T21:00:00.000Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -51,11 +51,12 @@ describe("reducer do console", () => {
 
   it("libera a ordem só quando o ACK simulado chega, e registra timeout sem ACK", () => {
     let s = initialState(T0);
-    const cmd = buildCommand("ORDER_RELEASE", { orderCode: "OP-2026-0143" });
-    s = reducer(s, { kind: "command-sent", command: cmd, orderCode: "OP-2026-0143", sentAt: T0 });
-    expect(s.orders.find((o) => o.code === "OP-2026-0143")?.status).toBe("NA FILA");
+    s = apply(s, env("mes.orders" as never, { orders: [{ code: "OP143", productName: "Bloco Simples", statusId: 1 }] }));
+    const cmd = buildCommand("ORDER_RELEASE", { orderCode: "OP143" });
+    s = reducer(s, { kind: "command-sent", command: cmd, orderCode: "OP143", sentAt: T0 });
+    expect(s.orders.find((o) => o.code === "OP143")?.statusId).toBe(1);
     s = apply(s, env("command.ack", { commandId: cmd.data.commandId, result: "SIMULATED", message: "ok" }));
-    expect(s.orders.find((o) => o.code === "OP-2026-0143")?.status).toBe("LIBERADA");
+    expect(s.orders.find((o) => o.code === "OP143")?.statusId).toBe(2);
 
     const cmd2 = buildCommand("PALLETIZE");
     s = reducer(s, { kind: "command-sent", command: cmd2, sentAt: T0 });
@@ -92,4 +93,32 @@ describe("reducer do console", () => {
     expect(s.history).toHaveLength(HISTORY_LIMIT);
     expect(s.history.at(-1)!.at).toBe(T0 + (HISTORY_LIMIT + 20) * SAMPLE_EVERY_MS);
   });
+
+  it("mede o ciclo da estação 4 pelos eventos do MES e finaliza o pedido", () => {
+    let s = initialState(T0);
+    const mes = (step: string, code: string, at: number, componentId = 4) =>
+      ({ schemaVersion: "0.1.0", eventId: `e-${++n}`, type: "mes.order-event", timestamp: iso(at), source: "mock", data: { componentId, step, trackingCode: code, at: iso(at) } }) as never;
+    s = apply(s, mes("started", "OP141", T0));
+    s = apply(s, mes("finished", "OP141", T0 + 3_000));
+    s = apply(s, mes("started", "OP142", T0 + 4_000));
+    s = apply(s, mes("finished", "OP142", T0 + 9_000));
+    s = apply(s, mes("started", "OP143", T0 + 10_000, 2)); // outra estação: não conta
+    s = apply(s, mes("finished", "OP143", T0 + 20_000, 2));
+    s = apply(s, mes("completed", "OP141", T0 + 3_500));
+    expect(s.stationCycles).toEqual([3_000, 5_000]);
+    expect(medianCycleMs(s)).toBe(4_000);
+    expect(s.orders.find((o) => o.code === "OP141")?.statusId).toBe(3);
+    s = apply(s, mes("moved-in", "OP900", T0 + 30_000)); // pedido que o mock não conhecia entra na lista
+    expect(s.orders.find((o) => o.code === "OP900")).toMatchObject({ statusId: 2, productName: "Bloco Simples" });
+  });
+
+  it("guarda origem e qualidade e liga cada pedido à sua posição no magazine", () => {
+    let s = initialState(T0);
+    s = apply(s, env("mes.orders" as never, { orders: [{ code: "OP142", productName: "Bloco Simples", statusId: 2 }] }));
+    const ev = { ...env("expedition.metrics", { producedTotal: 2, piecesPerMinute: 1, outputQueue: 0, activeOrders: 1, pallet: { currentCount: 1, capacity: 12 }, slots: [{ position: 1, color: "azul", orderCode: "OP142" }] }), source: "gateway", quality: "UNCERTAIN" } as never;
+    s = apply(s, ev);
+    expect(s.expedition).toMatchObject({ origin: "medido", quality: "UNCERTAIN" });
+    expect(s.orders.find((o) => o.code === "OP142")).toMatchObject({ position: 1, color: "azul" });
+  });
 });
+

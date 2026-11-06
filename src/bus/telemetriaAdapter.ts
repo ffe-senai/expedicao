@@ -10,6 +10,10 @@
  * O que o simulador NÃO manda fica de fora (aparece como N/D na tela, nunca como zero):
  * palete, ordens ativas e velocidade do robô.
  * O `oeePercentual` do simulador é fixo (88,5) — ignoramos e calculamos o nosso.
+ *
+ * Também traduz o formato do `contrato-global.ts` (material "Migração para a nuvem", Caminho A):
+ * { timestamp, roboUR, esteira, estacoes: { estoque|processo|montagem|expedicao: { status, magazine } }, pedidoAtual }
+ * — é o que o agente local publica no broker e o App Shell repassa como `smart40:telemetria`.
  */
 import type {
   ExpeditionMetricsEvent,
@@ -44,6 +48,7 @@ type Envelope = { schemaVersion: "0.1.0"; eventId: string; timestamp: string; so
  * Os eventos devolvidos ainda passam pelo validate.ts antes de entrar no console.
  */
 export function traduzirTelemetria(raw: unknown): unknown[] | null {
+  if (isObj(raw) && typeof raw.timestamp === "string" && isObj(raw.estacoes)) return traduzirContratoGlobal(raw);
   if (!isObj(raw) || typeof raw.timestamp !== "string" || typeof raw.estadoGlobal !== "string") return null;
   const ts = raw.timestamp;
   const env = (type: string, id: string): Envelope & { type: string } => ({ schemaVersion: "0.1.0", eventId: `prof-${id}`, type, timestamp: ts, source: "mock" });
@@ -116,6 +121,54 @@ export function traduzirTelemetria(raw: unknown): unknown[] | null {
       },
     };
     out.push(exp);
+  }
+  return out;
+}
+
+const STATUS_GLOBAL: Record<string, MachineStatus> = { OPERANDO: "RUNNING", AGUARDANDO: "IDLE", EMERGENCIA: "EMERGENCY" };
+
+/**
+ * contrato-global.ts (TelemetriaSmart40) -> eventos do nosso contrato.
+ * - Estado da Expedição: estacoes.expedicao.status. Emergência em QUALQUER estação é emergência da linha.
+ * - O formato não traz modo de operação, resultado de inspeção, fila nem ocupação do magazine:
+ *   isso fica N/D na tela (o número de pedidos e o ciclo vêm da API MES).
+ * - Origem: se o pacote trouxer `origem`/`origin` ("medido" | "simulado"), usamos; senão, como veio do broker, "medido".
+ */
+function traduzirContratoGlobal(raw: Record<string, any>): unknown[] {
+  const ts = raw.timestamp as string;
+  const origemPacote = raw.origem ?? raw.origin;
+  const origin = origemPacote === "simulado" || origemPacote === "medido" ? origemPacote : "medido";
+  const env = (type: string, id: string) => ({ schemaVersion: "0.1.0" as const, eventId: `cg-${id}-${ts}`, type, timestamp: ts, source: "gateway" as const, origin });
+  const out: unknown[] = [];
+
+  const est = raw.estacoes as Record<string, any>;
+  const exp = isObj(est.expedicao) ? est.expedicao : undefined;
+  const algumaEmergencia = Object.values(est).some((e) => isObj(e) && e.status === "EMERGENCIA");
+  if (exp && typeof exp.status === "string") {
+    out.push({
+      ...env("machine.telemetry", "mt"),
+      data: {
+        status: algumaEmergencia ? "EMERGENCY" : (STATUS_GLOBAL[exp.status] ?? "UNKNOWN"),
+        // o contrato-global não informa o modo: fica de fora (a tela mostra "modo não informado")
+        emergencyActive: algumaEmergencia,
+        safetyInterlockOk: !algumaEmergencia,
+        alarmCodes: algumaEmergencia ? ["EMERGENCIA"] : [],
+      },
+    });
+  }
+
+  const r = raw.roboUR;
+  const juntas = Array.isArray(r?.posicaoJuntas) ? r.posicaoJuntas : isObj(r?.posicaoJuntas) ? [r.posicaoJuntas.j1, r.posicaoJuntas.j2, r.posicaoJuntas.j3, r.posicaoJuntas.j4, r.posicaoJuntas.j5, r.posicaoJuntas.j6] : null;
+  if (isObj(r) && isObj(r.posicaoCartesiana) && juntas && juntas.length === 6) {
+    out.push({
+      ...env("robot.telemetry", "rb"),
+      data: {
+        jointAnglesDeg: juntas,
+        cartesianMm: { x: r.posicaoCartesiana.x, y: r.posicaoCartesiana.y, z: r.posicaoCartesiana.z },
+        gripper: r.garraFechada === true ? "CLOSED" : r.garraFechada === false ? "OPEN" : "UNKNOWN",
+        programStatus: "UNKNOWN",
+      },
+    });
   }
   return out;
 }

@@ -1,7 +1,7 @@
 import { subscribe } from "./eventBus";
 import { traduzirTelemetria } from "./telemetriaAdapter";
 import { validateEvent } from "./validate";
-import type { Smart40Event } from "../contracts/contrato-smart40-v0.1";
+import type { ConsoleEvent as Smart40Event } from "../contracts/events";
 
 /** Pacote igual ao que o mock_server_smart40.js do professor manda a cada 500 ms */
 const pacote = (over: Record<string, unknown> = {}) => ({

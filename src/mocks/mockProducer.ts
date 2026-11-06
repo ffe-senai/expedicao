@@ -17,6 +17,8 @@ import type {
   TraceabilityScanEvent,
 } from "../contracts/contrato-smart40-v0.1";
 import { BUS_PREFIX, publish } from "../bus/eventBus";
+import type { MagazineSlotV02, MesOrderEvent, MesOrdersEvent, MesOrderStep } from "../contracts/proposta-g5-v0.2";
+import { BLOCK_COLORS, MAGAZINE_CAPACITY, ORDERS_MOCK, type BlockColor, type ProductionOrderMock } from "./fixtures";
 
 /** PRNG mulberry32 — determinístico por semente */
 export function mulberry32(seed: number) {
@@ -55,8 +57,16 @@ export class MockProducer {
   private approved = 0;
   private rejected = 0;
   private queue = 0;
-  private pallet = 0;
-  private activeOrders = 2;
+  /** posições ocupadas no magazine da expedição */
+  private slots: MagazineSlotV02[] = [];
+  /** pedidos que o simulador conhece (cópia dos dados de exemplo) */
+  private orders: ProductionOrderMock[] = ORDERS_MOCK.map((o) => ({ ...o }));
+  private nextOrderNumber = 147;
+  /** pedidos cujo bloco já saiu para a expedição (não são mais "o pedido atual") */
+  private dispatched = new Set<string>();
+  /** blocos aprovados a caminho da expedição: terminam o ciclo no tick indicado */
+  private inTransit: { code: string; color: BlockColor; finishTick: number }[] = [];
+  private t0 = 0;
   private scanTimes: number[] = [];
   private lastScan: TraceabilityScanEvent | null = null;
   private readonly o: Required<Omit<MockOptions, "target" | "now">>;
@@ -70,11 +80,12 @@ export class MockProducer {
       tickMs: opts.tickMs ?? 500,
       ticksPerPiece: opts.ticksPerPiece ?? 8,
       rejectRate: opts.rejectRate ?? 0.08,
-      palletCapacity: opts.palletCapacity ?? 28, // posições da expedição no CLP (pos1–pos28)
+      palletCapacity: opts.palletCapacity ?? MAGAZINE_CAPACITY, // 12 posições (manual p. 18)
     };
     this.target = opts.target ?? window;
     this.now = opts.now ?? Date.now;
     this.rand = mulberry32(this.o.seed);
+    this.t0 = this.now();
   }
 
   start() {
@@ -121,11 +132,9 @@ export class MockProducer {
     if (this.tick % 10 === 0) this.emitConnection("CONNECTED");
 
     if (running && this.tick % this.o.ticksPerPiece === 0) this.scanPiece();
-    if (this.tick % 3 === 0 && this.queue > 0 && this.pallet < this.o.palletCapacity) {
-      this.queue--;
-      this.pallet++;
-    }
+    if (running) this.finishArrivals();
 
+    if (this.tick % 10 === 1) this.emitOrders();
     this.emitMachine(running);
     this.emitRobot(running);
     if (this.tick % 2 === 0) this.emitExpedition();
@@ -153,10 +162,74 @@ export class MockProducer {
     this.lastScan = ev;
     this.produced++;
     this.scanTimes.push(this.now());
+    publish(ev, this.target);
     if (ok) {
       this.approved++;
-      this.queue++;
-    } else this.rejected++;
+      // o bloco aprovado é do pedido em produção; ele chega à expedição (estação 4) e começa o ciclo
+      const order = this.currentOrder();
+      order.statusId = 2;
+      this.mes(order.code, "moved-in");
+      this.mes(order.code, "started");
+      // ciclo da estação: 5 a 8 passos de 500 ms (2,5 a 4 s)
+      this.inTransit.push({ code: order.code, color: order.color ?? "preto", finishTick: this.tick + 5 + Math.floor(this.rand() * 4) });
+      this.dispatched.add(order.code); // o "completed" vai quando o bloco for guardado
+      this.queue = this.inTransit.length;
+    } else this.rejected++; // rejeitado: o mesmo pedido tenta de novo com a próxima peça
+  }
+
+  /** pedido em produção; quando a lista acaba, cria o próximo (OP147, OP148...) */
+  private currentOrder(): ProductionOrderMock {
+    let o = this.orders.find((x) => x.statusId !== 3 && !this.dispatched.has(x.code));
+    if (!o) {
+      o = { code: `OP${this.nextOrderNumber++}`, productName: "Bloco Simples", color: BLOCK_COLORS[this.nextOrderNumber % 3], dueDate: new Date(this.now() + 86_400_000).toISOString(), statusId: 1 };
+      this.orders.push(o);
+    }
+    return o;
+  }
+
+  /** blocos que terminaram o ciclo vão para a primeira posição livre do magazine */
+  private finishArrivals() {
+    const ready = this.inTransit.filter((b) => b.finishTick <= this.tick);
+    for (const b of ready) {
+      if (this.slots.length >= this.o.palletCapacity) break; // magazine cheio: o bloco espera na fila
+      const used = new Set(this.slots.map((sl) => sl.position));
+      let position = 1;
+      while (used.has(position)) position++;
+      this.slots = [...this.slots, { position, color: b.color, orderCode: b.code }];
+      this.inTransit = this.inTransit.filter((x) => x !== b);
+      const order = this.orders.find((o) => o.code === b.code);
+      if (order) Object.assign(order, { statusId: 3, position });
+      this.mes(b.code, "finished");
+      this.mes(b.code, "moved-out");
+      this.mes(b.code, "completed");
+    }
+    this.queue = this.inTransit.filter((b) => b.finishTick <= this.tick).length;
+  }
+
+  /** lista de pedidos, como o gateway manda a partir do MES (mantém só os 30 mais recentes) */
+  private emitOrders() {
+    if (this.orders.length > 30) this.orders = this.orders.slice(-30);
+    const ev: MesOrdersEvent = {
+      schemaVersion: "0.1.0",
+      eventId: this.id(),
+      type: "mes.orders",
+      timestamp: this.iso(),
+      source: "mock",
+      data: { orders: this.orders.map((o) => ({ ...o, colors: o.colors ?? (o.color ? [o.color] : undefined) })) },
+    };
+    publish(ev, this.target);
+  }
+
+  private mes(trackingCode: string, step: MesOrderStep) {
+    const ev: MesOrderEvent = {
+      schemaVersion: "0.1.0",
+      eventId: this.id(),
+      type: "mes.order-event",
+      timestamp: this.iso(),
+      source: "mock",
+      // horário pelo relógio da simulação: o ciclo medido fica igual em toda execução
+      data: { componentId: 4, step, trackingCode, at: new Date(this.t0 + this.tick * this.o.tickMs).toISOString() },
+    };
     publish(ev, this.target);
   }
 
@@ -202,7 +275,7 @@ export class MockProducer {
   private emitExpedition() {
     const now = this.now();
     this.scanTimes = this.scanTimes.filter((t) => now - t <= 60_000);
-    const ev: ExpeditionMetricsEvent & { data: { approvedTotal: number; rejectedTotal: number } } = {
+    const ev: ExpeditionMetricsEvent & { data: { approvedTotal: number; rejectedTotal: number; currentOrderCode?: string; slots: MagazineSlotV02[] } } = {
       schemaVersion: "0.1.0",
       eventId: this.id(),
       type: "expedition.metrics",
@@ -212,11 +285,13 @@ export class MockProducer {
         producedTotal: this.produced,
         piecesPerMinute: this.scanTimes.length,
         outputQueue: this.queue,
-        activeOrders: this.activeOrders,
-        pallet: { currentCount: this.pallet, capacity: this.o.palletCapacity },
+        activeOrders: this.orders.filter((o) => o.statusId !== 3).length,
+        pallet: { currentCount: this.slots.length, capacity: this.o.palletCapacity },
         // campos da PROPOSTA v0.2 (opcionais)
         approvedTotal: this.approved,
         rejectedTotal: this.rejected,
+        currentOrderCode: this.currentOrder().code,
+        slots: this.slots,
       },
     };
     publish(ev, this.target);
@@ -243,16 +318,15 @@ export class MockProducer {
       result = "REJECTED";
       message = "emergência ativa";
     } else if (cmd.data.action === "PALLETIZE") {
-      if (this.pallet === 0) {
+      if (this.slots.length === 0) {
         result = "REJECTED";
-        message = "o palete está vazio";
+        message = "o magazine já está vazio";
       } else {
-        message = `Palete fechado com ${this.pallet} peça(s)`;
-        this.pallet = 0;
+        message = `Magazine esvaziado: ${this.slots.length} bloco(s) retirado(s)`;
+        this.slots = [];
       }
     } else if (cmd.data.action === "ORDER_RELEASE") {
-      this.activeOrders++;
-      message = `Ordem ${String(cmd.data.parameters?.orderCode ?? "")} liberada`;
+      message = `Pedido ${String(cmd.data.parameters?.orderCode ?? "")} liberado para produção`;
     }
     setTimeout(() => {
       const ack: CommandAckEvent = {

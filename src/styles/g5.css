@@ -2,7 +2,10 @@
  * Tailwind do Grupo 5 — configurado para conviver com os outros micro-frontends:
  *  1. SEM preflight (o reset global mudaria a página inteira, inclusive a tela dos outros grupos);
  *  2. classes com prefixo `exp:` (ex.: `exp:flex`; o Tailwind só aceita letras no prefixo), para não colidir com outro grupo que use Tailwind;
- *  3. cores vindas do theme.css do professor (variáveis --smart-*), para o visual ser o mesmo de todos.
+ *  3. cores de estado (ok, alerta, perigo) vindas do theme.css do professor (variáveis --smart-*);
+ *  4. visual das IHMs da própria mesa (KTP700, manual da Planta N2): fundo grafite com circuito verde,
+ *     botões cinza-arroxeados, campos lilás, verde para o selecionado, títulos em maiúsculas com serifa.
+ *     As cores das IHMs foram medidas em fotos do manual (aproximadas) e ficam nas variáveis --ihm-*.
  */
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme) prefix(exp);
@@ -29,18 +32,37 @@
   --color-smart-digital: var(--smart-text-digital);
   --color-smart-line: color-mix(in srgb, var(--smart-text-secondary) 14%, transparent);
   --color-smart-raised: color-mix(in srgb, var(--smart-bg-surface) 70%, var(--smart-bg-app));
-  --font-smart: "IBM Plex Sans", var(--smart-font-family);
+  --font-smart: Tahoma, "Segoe UI", Verdana, var(--smart-font-family);
   --font-smart-mono: var(--smart-font-mono);
+
+  /* padrão das IHMs da mesa */
+  --color-ihm-bg: #29282d;
+  --color-ihm-panel: rgb(0 0 0 / 0.22);
+  --color-ihm-edge: rgb(255 255 255 / 0.14);
+  --color-ihm-btn: #5b5768;
+  --color-ihm-btn-hover: #6a6679;
+  --color-ihm-btn-edge: #8f8b9e;
+  --color-ihm-field: #9a9ed3;
+  --color-ihm-field-dim: #5f6290;
+  --color-ihm-field-edge: #c4c7ee;
+  --color-ihm-sel: #3aa978;
+  --color-ihm-sel-edge: #86dcb2;
+  --color-ihm-green: #5fd35a;
+  --color-ihm-note: #7ed957;
+  --color-ihm-text2: #cfccd9;
+  --color-ihm-muted: #8f8b9b;
+  --font-ihm-title: Georgia, "Times New Roman", serif;
 }
 
 /* Raiz do módulo: tudo do Grupo 5 fica dentro desta classe.
    Fica na camada base para as classes utilitárias (exp:*) sempre ganharem. */
 @layer base {
   .expedicao-oee-scope {
-    font-family: "IBM Plex Sans", var(--smart-font-family);
+    /* Tahoma é a fonte padrão das telas WinCC das IHMs */
+    font-family: Tahoma, "Segoe UI", Verdana, var(--smart-font-family);
     font-variant-numeric: tabular-nums;
-    color: var(--smart-text-primary);
-    background: var(--smart-bg-app);
+    color: #ffffff;
+    background: #29282d;
     box-sizing: border-box;
     line-height: 1.4;
   }
@@ -52,8 +74,13 @@
   .expedicao-oee-scope h1,
   .expedicao-oee-scope h2,
   .expedicao-oee-scope h3,
-  .expedicao-oee-scope p {
+  .expedicao-oee-scope p,
+  .expedicao-oee-scope figure {
     margin: 0;
+  }
+  /* valor dentro do campo lilás: branco com sombra leve, como na IHM, para continuar legível */
+  .expedicao-oee-scope .ihm-field-text {
+    text-shadow: 0 1px 1px rgb(0 0 0 / 0.45);
   }
   .expedicao-oee-scope button,
   .expedicao-oee-scope select {

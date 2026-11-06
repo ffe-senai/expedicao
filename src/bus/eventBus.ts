@@ -11,6 +11,7 @@
  * Sprint 2: também escutamos `smart40:telemetria` (formato do simulador do professor) e traduzimos.
  */
 import type { Smart40Event, CommandRequestedEvent } from "../contracts/contrato-smart40-v0.1";
+import type { ConsoleEvent } from "../contracts/events";
 import { validateEvent } from "./validate";
 import { TELEMETRIA_EVENT, traduzirTelemetria } from "./telemetriaAdapter";
 
@@ -24,10 +25,13 @@ export const SUBSCRIBED_TYPES = [
   "command.requested",
   "command.ack",
   "connection.state",
+  "mes.order-event", // proposta v0.2
+  "mes.orders", // proposta v0.2
+  "mes.metrics", // proposta v0.2 (API MES)
 ] as const;
 
 export type BusHandlers = {
-  onEvent: (event: Smart40Event) => void;
+  onEvent: (event: ConsoleEvent) => void;
   onInvalid?: (reason: string, raw: unknown) => void;
 };
 
@@ -63,7 +67,7 @@ export function subscribe(handlers: BusHandlers, target: EventTarget = window): 
 }
 
 /** Publica um envelope no barramento (usado pelo mock e pelos comandos simulados). */
-export function publish(event: Smart40Event | Record<string, unknown>, target: EventTarget = window): void {
+export function publish(event: Smart40Event | ConsoleEvent | Record<string, unknown>, target: EventTarget = window): void {
   const type = (event as { type?: unknown }).type;
   const name = BUS_PREFIX + (typeof type === "string" ? type : "unknown");
   target.dispatchEvent(new CustomEvent(name, { detail: event }));

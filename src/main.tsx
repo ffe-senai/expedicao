@@ -4,6 +4,10 @@
  *   - http://localhost:8084                    → simulador interno do Grupo 5 (padrão, funciona offline)
  *   - http://localhost:8084/?fonte=professor   → WebSocket do simulador do professor (Sprint 2),
  *                                                rodando antes `npm run simulador` em outro terminal
+ *   - http://localhost:8084/?fonte=mesa        → dados REAIS da mesa, pelo gateway somente-leitura do G5
+ *                                                (pasta gateway/; URL e token em VITE_SMART40_GATEWAY_URL no .env)
+ *   - http://localhost:8084/?fonte=nuvem       → Caminho A: broker WebSocket (VITE_SMART40_BROKER_URL, token unidade1-grupo5)
+ *                                                + API MES (VITE_SMART40_API_MES_URL), como no App Shell final
  */
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -13,11 +17,22 @@ import { MockProducer } from "./mocks/mockProducer";
 import "./styles/theme.css"; // no Shell quem importa é o Grupo 1; aqui importamos para rodar sozinho
 import "./styles/g5.css";
 
-const fonte = new URLSearchParams(location.search).get("fonte") === "professor" ? "professor" : "interno";
+const pedido = new URLSearchParams(location.search).get("fonte");
+const fonte: StandaloneInfo["fonte"] = pedido === "professor" || pedido === "mesa" || pedido === "nuvem" ? pedido : "interno";
 const wsUrl = import.meta.env.VITE_SMART40_WS_URL || DEFAULT_WS_URL;
+// o token do gateway fica no .env (não vai para o GitHub); sem ele, o modo mesa avisa e não conecta
+const gatewayUrl = import.meta.env.VITE_SMART40_GATEWAY_URL;
+const brokerUrl = import.meta.env.VITE_SMART40_BROKER_URL || "ws://localhost:8090?token=unidade1-grupo5";
 
 const mock = fonte === "interno" ? new MockProducer() : undefined;
-const bridge = fonte === "professor" ? new WsBridge(wsUrl) : undefined;
+const bridge =
+  fonte === "professor"
+    ? new WsBridge(wsUrl)
+    : fonte === "mesa" && gatewayUrl
+      ? new WsBridge(gatewayUrl, window, "contrato")
+      : fonte === "nuvem"
+        ? new WsBridge(brokerUrl) // o broker manda o pacote do contrato-global.ts: o tradutor de telemetria entende
+        : undefined;
 const standalone: StandaloneInfo = { fonte, mock, wsUrl: bridge?.url };
 
 createRoot(document.getElementById("root")!).render(

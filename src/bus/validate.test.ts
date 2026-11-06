@@ -43,4 +43,22 @@ describe("validateEvent", () => {
     expect(validateEvent("texto").ok).toBe(false);
     expect(validateEvent({ ...metrics, type: "tipo.inexistente" }).ok).toBe(false);
   });
+
+  it("aceita origem e qualidade da proposta v0.2 e recusa valores fora da lista", () => {
+    expect(validateEvent({ ...metrics, origin: "medido", quality: "UNCERTAIN" }).ok).toBe(true);
+    expect(validateEvent({ ...metrics, origin: "measured" }).ok).toBe(false); // gateway Python usa inglês: precisa traduzir
+    expect(validateEvent({ ...metrics, quality: "Good" }).ok).toBe(false);
+  });
+
+  it("valida a ocupação do magazine e o evento do MES", () => {
+    const slots = [{ position: 1, color: "azul", orderCode: "OP141" }];
+    expect(validateEvent({ ...metrics, data: { ...metrics.data, slots } }).ok).toBe(true);
+    expect(validateEvent({ ...metrics, data: { ...metrics.data, slots: [{ position: 0 }] } }).ok).toBe(false);
+    expect(validateEvent({ ...metrics, data: { ...metrics.data, slots: [{ position: 2, color: "verde" }] } }).ok).toBe(false);
+    const mes = { ...metrics, type: "mes.order-event", data: { componentId: 4, step: "started", trackingCode: "OP141", at: "2026-10-30T20:00:00.000Z" } };
+    expect(validateEvent(mes).ok).toBe(true);
+    expect(validateEvent({ ...mes, data: { ...mes.data, componentId: 5 } }).ok).toBe(false);
+    expect(validateEvent({ ...mes, data: { ...mes.data, step: "moved" } }).ok).toBe(false);
+  });
 });
+

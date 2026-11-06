@@ -1,0 +1,20 @@
+{
+  "name": "@smart40/api-mes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API do MES da Smart 4.0 (Caminho A): substitui o Elipse F4 com os mesmos 5 eventos do manual. Grupo 5.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --env-file-if-exists=.env --watch src/server.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.16.3"
+  }
+}

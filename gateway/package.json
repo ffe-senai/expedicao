@@ -1,0 +1,19 @@
+{
+  "name": "@smart40/gateway-expedicao",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Gateway SOMENTE LEITURA do Grupo 5: lê CLP (S7), MES (Elipse F4) e Gestor de Estoque da mesa SMART 4.0 e entrega ao console no formato do contrato",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/index.js",
+    "descobrir": "node --env-file-if-exists=.env src/descobrir.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "nodes7": "^0.3.18",
+    "ws": "^8.18.3"
+  }
+}

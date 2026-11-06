@@ -6,23 +6,19 @@
  *  - quebra de linha do Windows (CRLF);
  *  - nome do arquivo com a data e a hora da exportação.
  */
-import type { OrderStatus, ProductionOrderMock } from "../mocks/fixtures";
+import { BLOCK_COLOR_PT, ORDER_STATUS_PT, type ProductionOrderMock } from "../mocks/fixtures";
 
 const BOM = "﻿";
 const SEP = ";";
 const EOL = "\r\n";
 
-const SITUACAO: Record<OrderStatus, string> = { "EM PRODUÇÃO": "Em produção", "NA FILA": "Na fila", LIBERADA: "Liberada", CONCLUÍDA: "Concluída" };
-
 const COLUNAS: { titulo: string; valor: (o: ProductionOrderMock) => string | number }[] = [
-  { titulo: "Ordem", valor: (o) => o.code },
+  { titulo: "Pedido", valor: (o) => o.code },
   { titulo: "Produto", valor: (o) => o.productName },
-  { titulo: "Código do produto", valor: (o) => o.productCode },
-  { titulo: "Quantidade", valor: (o) => o.quantity },
-  { titulo: "Destino", valor: (o) => o.destination },
-  { titulo: "Entrega", valor: (o) => dataHora(new Date(o.dueDate)) },
-  { titulo: "Prioridade", valor: (o) => o.priority },
-  { titulo: "Situação", valor: (o) => SITUACAO[o.status] ?? o.status },
+  { titulo: "Cor", valor: (o) => (o.colors ?? (o.color ? [o.color] : [])).map((c) => BLOCK_COLOR_PT[c]).join(" / ") },
+  { titulo: "Entrega", valor: (o) => (o.dueDate ? dataHora(new Date(o.dueDate)) : "") },
+  { titulo: "Situação", valor: (o) => ORDER_STATUS_PT[o.statusId] },
+  { titulo: "Posição no magazine", valor: (o) => o.position ?? "" },
 ];
 
 const dois = (n: number) => String(n).padStart(2, "0");

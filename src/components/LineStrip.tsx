@@ -1,5 +1,5 @@
 import type { ConsoleState } from "../domain/store";
-import { fmtInt, TONE_TEXT, type Tone } from "./ui";
+import { Dot, fmtInt, TONE_TEXT, type Tone } from "./ui";
 
 interface Step {
   name: string;
@@ -31,7 +31,7 @@ export function LineStrip({ state, stale }: { state: ConsoleState; stale: boolea
           href: "/ihm",
           tone: machineAbnormal ? "alarme" : running ? "normal" : "atencao",
           state: m.emergencyActive ? "Emergência" : running ? "Produzindo" : m.status === "IDLE" ? "Parada" : m.status === "MAINTENANCE" ? "Manutenção" : m.status === "UNKNOWN" ? "Desconhecido" : "Alarme",
-          detail: m.mode === "AUTOMATIC" ? "Modo automático" : m.mode === "MANUAL" ? "Modo manual" : "Modo manutenção",
+          detail: m.mode === "AUTOMATIC" ? "Modo automático" : m.mode === "MANUAL" ? "Modo manual" : m.mode === "MAINTENANCE" ? "Modo manutenção" : "Modo não informado",
         }
       : waiting("IHM", "Grupo 2", "/ihm"),
     r
@@ -70,29 +70,33 @@ export function LineStrip({ state, stale }: { state: ConsoleState; stale: boolea
           owner: "Grupo 5",
           href: "/expedicao",
           tone: e.pallet && e.pallet.currentCount >= e.pallet.capacity ? "atencao" : "normal",
-          state: e.pallet && e.pallet.currentCount >= e.pallet.capacity ? "Palete cheio" : "Recebendo",
-          detail: `${fmtInt(e.outputQueue)} na fila`,
+          state: e.pallet && e.pallet.currentCount >= e.pallet.capacity ? "Magazine cheio" : "Recebendo",
+          detail: e.pallet ? `${fmtInt(e.pallet.currentCount)} de ${fmtInt(e.pallet.capacity)} no magazine` : `${fmtInt(e.outputQueue)} na fila`,
         }
       : waiting("Expedição", "Grupo 5", "/expedicao"),
   ];
 
   return (
-    <nav aria-label="Linha de produção" className="exp:rounded-xl exp:bg-smart-surface exp:px-5 exp:py-4">
-      <ol className="exp:m-0 exp:grid exp:list-none exp:grid-cols-2 exp:gap-x-4 exp:gap-y-5 exp:p-0 exp:sm:grid-cols-3 exp:lg:grid-cols-5">
+    <nav aria-label="Linha de produção">
+      <ol className="exp:m-0 exp:grid exp:list-none exp:grid-cols-2 exp:gap-2 exp:p-0 exp:sm:grid-cols-3 exp:lg:grid-cols-5">
         {steps.map((st, i) => {
           const tone: Tone = stale ? "inativo" : st.tone;
           return (
             <li key={st.name} className="exp:relative exp:min-w-0">
-              {i < steps.length - 1 ? (
-                <span aria-hidden="true" className="exp:absolute exp:top-[7px] exp:left-5 exp:right-0 exp:hidden exp:h-px exp:bg-smart-line exp:lg:block" />
-              ) : null}
-              <a href={st.href} title={`Abrir a tela da ${st.name} (${st.owner})`} className="exp:group exp:relative exp:block exp:rounded-lg exp:no-underline">
-                <span className="exp:relative exp:z-10 exp:inline-flex exp:bg-smart-surface exp:pr-2">
-                  <span className={`exp:inline-block exp:h-3.5 exp:w-3.5 exp:rounded-full exp:border-2 exp:border-smart-surface ${tone === "normal" ? "exp:bg-smart-ok" : tone === "atencao" ? "exp:bg-smart-warn" : tone === "alarme" ? "exp:bg-smart-danger" : "exp:bg-smart-off"}`} />
+              <a
+                href={st.href}
+                title={`Abrir a tela da ${st.name} (${st.owner})`}
+                className={`exp:group exp:flex exp:h-full exp:items-center exp:gap-3 exp:rounded-lg exp:border-2 exp:bg-ihm-btn exp:px-3 exp:py-2 exp:no-underline exp:shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_2px_4px_rgb(0_0_0/0.35)] exp:hover:bg-ihm-btn-hover ${
+                  tone === "alarme" ? "exp:border-smart-danger" : tone === "atencao" ? "exp:border-smart-warn" : "exp:border-ihm-btn-edge/70"
+                }`}
+              >
+                <span className="exp:text-xs exp:font-bold exp:text-ihm-text2">{i + 1}</span>
+                <Dot tone={tone} />
+                <span className="exp:min-w-0">
+                  <span className="exp:block exp:text-[13px] exp:font-bold exp:text-ihm-text2">{st.name}</span>
+                  <span className={`exp:block exp:truncate exp:text-[15px] exp:font-bold ${tone === "normal" ? "exp:text-white" : TONE_TEXT[tone]}`}>{stale ? "Sem atualização" : st.state}</span>
+                  <span className="exp:block exp:truncate exp:text-xs exp:text-ihm-text2">{st.detail}</span>
                 </span>
-                <span className="exp:mt-2 exp:block exp:text-sm exp:text-smart-text2 exp:group-hover:text-smart-text">{st.name}</span>
-                <span className={`exp:mt-0.5 exp:block exp:text-lg exp:font-semibold ${tone === "normal" ? "exp:text-smart-text" : TONE_TEXT[tone]}`}>{stale ? "Sem atualização" : st.state}</span>
-                <span className="exp:mt-0.5 exp:block exp:truncate exp:text-sm exp:text-smart-muted">{st.detail}</span>
               </a>
             </li>
           );

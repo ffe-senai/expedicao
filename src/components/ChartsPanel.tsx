@@ -10,7 +10,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { ConsoleState } from "../domain/store";
-import { fmtDec, fmtInt, fmtPct, Section } from "./ui";
+import { fmtDec, fmtInt, fmtPct, OriginTag, Section } from "./ui";
 
 /** O SVG do Recharts não entende var(--x) em atributos; lemos as cores do theme.css do professor em tempo real. */
 function useThemeColors() {
@@ -21,12 +21,13 @@ function useThemeColors() {
     const cs = getComputedStyle(ref.current);
     const v = (name: string, fb: string) => cs.getPropertyValue(name).trim() || fb;
     setC((old) => ({
-      primary: v("--smart-accent-primary", old.primary),
+      // linha e "aprovadas" no lilás dos campos da IHM; o resto do theme.css do professor
+      primary: "#9a9ed3",
       danger: v("--smart-status-danger", old.danger),
-      text2: v("--smart-text-secondary", old.text2),
-      muted: v("--smart-text-muted", old.muted),
-      surface: v("--smart-bg-surface", old.surface),
-      line: v("--smart-border-color", old.line),
+      text2: "#cfccd9",
+      muted: "#8f8b9b",
+      surface: "#29282d",
+      line: "#4a4752",
       app: v("--smart-bg-app", old.app),
     }));
   }, []);
@@ -36,11 +37,11 @@ function useThemeColors() {
 const hhmm = (ms: number) => new Date(ms).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 
 function TipBox({ children }: { children: ReactNode }) {
-  return <div className="exp:rounded-lg exp:border exp:border-smart-line exp:bg-smart-app exp:px-3 exp:py-2 exp:text-sm exp:text-smart-text exp:shadow-xl">{children}</div>;
+  return <div className="exp:rounded-lg exp:border exp:border-ihm-edge exp:bg-[#1f1e23] exp:px-3 exp:py-2 exp:text-sm exp:font-bold exp:text-white exp:shadow-xl">{children}</div>;
 }
 
 function Empty({ text }: { text: string }) {
-  return <div className="exp:flex exp:h-full exp:items-center exp:justify-center exp:text-sm exp:text-smart-muted">{text}</div>;
+  return <div className="exp:flex exp:h-full exp:items-center exp:justify-center exp:text-sm exp:text-ihm-muted">{text}</div>;
 }
 
 function TrendChart({
@@ -68,8 +69,8 @@ function TrendChart({
   return (
     <figure className="exp:m-0 exp:min-w-0">
       <figcaption className="exp:flex exp:items-baseline exp:justify-between exp:text-sm">
-        <span className="exp:text-smart-text2">{title}</span>
-        <span className="exp:font-medium exp:text-smart-text">{format(last)}</span>
+        <span className="exp:font-bold exp:text-ihm-text2">{title}</span>
+        <span className="exp:font-bold exp:text-white">{format(last)}</span>
       </figcaption>
       <div className="exp:mt-2 exp:h-36">
         {hasData ? (
@@ -89,7 +90,7 @@ function TrendChart({
                 content={({ active, payload }) =>
                   active && payload?.length ? (
                     <TipBox>
-                      <div className="exp:text-xs exp:text-smart-text2">{hhmm(payload[0].payload.at)}</div>
+                      <div className="exp:text-xs exp:text-ihm-text2">{hhmm(payload[0].payload.at)}</div>
                       <div className="exp:font-medium">{format(payload[0].payload.v)}</div>
                     </TipBox>
                   ) : null
@@ -117,10 +118,10 @@ export function ChartsPanel({ state }: { state: ConsoleState }) {
   const oee = state.history.map((h) => ({ at: h.at, v: h.oee }));
 
   return (
-    <Section title="Gráficos da sessão">
+    <Section title="Gráficos da sessão" aside={<OriginTag origin="calculado" />}>
       <div ref={ref} className="exp:grid exp:grid-cols-1 exp:gap-6 exp:md:grid-cols-[220px_minmax(0,1fr)_minmax(0,1fr)]">
         <figure className="exp:m-0">
-          <figcaption className="exp:text-sm exp:text-smart-text2">Qualidade das peças</figcaption>
+          <figcaption className="exp:text-sm exp:font-bold exp:text-ihm-text2">Qualidade das peças</figcaption>
           <div className="exp:relative exp:mt-2 exp:h-36">
             {produced > 0 ? (
               <>
@@ -143,8 +144,8 @@ export function ChartsPanel({ state }: { state: ConsoleState }) {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="exp:pointer-events-none exp:absolute exp:inset-0 exp:flex exp:flex-col exp:items-center exp:justify-center">
-                  <span className="exp:text-xl exp:font-semibold exp:text-smart-text">{fmtInt(produced)}</span>
-                  <span className="exp:text-xs exp:text-smart-text2">peças</span>
+                  <span className="exp:text-xl exp:font-bold exp:text-white">{fmtInt(produced)}</span>
+                  <span className="exp:text-xs exp:text-ihm-text2">peças</span>
                 </div>
               </>
             ) : (
@@ -155,8 +156,8 @@ export function ChartsPanel({ state }: { state: ConsoleState }) {
             {pie.map((p) => (
               <li key={p.name} className="exp:flex exp:items-center exp:gap-1.5">
                 <span aria-hidden="true" className="exp:inline-block exp:h-2.5 exp:w-2.5 exp:rounded-sm" style={{ background: p.color }} />
-                <span className="exp:text-smart-text2">{p.name}</span>
-                <span className="exp:text-smart-text">{fmtInt(p.value)}</span>
+                <span className="exp:text-ihm-text2">{p.name}</span>
+                <span className="exp:font-bold exp:text-white">{fmtInt(p.value)}</span>
               </li>
             ))}
           </ul>
@@ -182,7 +183,7 @@ export function ChartsPanel({ state }: { state: ConsoleState }) {
           empty="O gráfico começa após 5 s de dados"
         />
       </div>
-      <p className="exp:mt-4 exp:text-xs exp:text-smart-muted">Um ponto a cada 5 s, últimos 10 minutos. Os gráficos recomeçam quando os contadores são zerados.</p>
+      <p className="exp:mt-4 exp:text-xs exp:text-ihm-muted">Um ponto a cada 5 s, últimos 10 minutos. Os gráficos recomeçam quando os contadores são zerados.</p>
     </Section>
   );
 }

@@ -18,6 +18,12 @@ import type { CommandRequestedEvent, ConnectionState } from "../contracts/contra
 /** URL padrão: simulador local com o token do Grupo 5. Para Codespaces/Render, defina VITE_SMART40_WS_URL. */
 export const DEFAULT_WS_URL = "ws://localhost:8080?token=aluno-token-grupo5";
 
+/**
+ * "telemetria": o simulador do professor (um pacote em português, traduzido pelo telemetriaAdapter);
+ * "contrato": o gateway do Grupo 5 na mesa (já manda os envelopes do contrato, um por mensagem).
+ */
+export type BridgeMode = "telemetria" | "contrato";
+
 export class WsBridge {
   private ws: WebSocket | null = null;
   private retry = 0;
@@ -28,6 +34,7 @@ export class WsBridge {
   constructor(
     readonly url: string = DEFAULT_WS_URL,
     private readonly target: EventTarget = window,
+    readonly mode: BridgeMode = "telemetria",
   ) {}
 
   start() {
@@ -59,7 +66,13 @@ export class WsBridge {
       } catch {
         telemetria = { invalido: String(msg.data).slice(0, 80) }; // o tradutor recusa e o console registra
       }
-      this.target.dispatchEvent(new CustomEvent(BUS_PREFIX + "telemetria", { detail: telemetria }));
+      if (this.mode === "contrato") {
+        // envelope do contrato: vira smart40:<tipo>; o validate.ts do console confere antes de usar
+        const type = (telemetria as { type?: unknown })?.type;
+        this.target.dispatchEvent(new CustomEvent(BUS_PREFIX + (typeof type === "string" ? type : "invalido"), { detail: telemetria }));
+      } else {
+        this.target.dispatchEvent(new CustomEvent(BUS_PREFIX + "telemetria", { detail: telemetria }));
+      }
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
@@ -88,7 +101,11 @@ export class WsBridge {
             type: "command.ack",
             timestamp: new Date().toISOString(),
             source: "mock",
-            data: { commandId: cmd.data.commandId, result: "SIMULATED", message: "Registrado só no console (o simulador do professor não tem esse comando)" },
+            data: {
+              commandId: cmd.data.commandId,
+              result: "SIMULATED",
+              message: this.mode === "contrato" ? "Registrado só no console: o gateway é somente leitura e nada foi enviado à mesa" : "Registrado só no console (o simulador do professor não tem esse comando)",
+            },
           },
           this.target,
         ),

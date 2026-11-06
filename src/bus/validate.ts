@@ -3,9 +3,9 @@
  * O TypeScript só protege em tempo de compilação; aqui garantimos que um payload
  * inválido é descartado (e registrado) sem travar a tela — critério do runbook, seção 7.
  */
+import type { ConsoleEvent } from "../contracts/events";
 import {
   SCHEMA_VERSION,
-  type Smart40Event,
   type MachineStatus,
   type OperatingMode,
   type RobotProgramStatus,
@@ -15,7 +15,7 @@ import {
 } from "../contracts/contrato-smart40-v0.1";
 
 export type ValidationResult =
-  | { ok: true; event: Smart40Event }
+  | { ok: true; event: ConsoleEvent }
   | { ok: false; reason: string };
 
 const MACHINE_STATUS: MachineStatus[] = ["IDLE", "RUNNING", "ALARM", "MAINTENANCE", "EMERGENCY", "SAFETY_FAULT", "UNKNOWN"];
@@ -24,6 +24,11 @@ const PROGRAM: RobotProgramStatus[] = ["IDLE", "RUNNING", "PAUSED", "FAULT", "UN
 const GRIPPER: GripperState[] = ["OPEN", "CLOSED", "UNKNOWN"];
 const INSPECTION: InspectionResult[] = ["PENDING", "APPROVED", "REJECTED"];
 const CONNECTION: ConnectionState[] = ["CONNECTING", "CONNECTED", "DISCONNECTED", "STALE"];
+// proposta v0.2
+const ORIGINS = ["medido", "calculado", "simulado"] as const;
+const QUALITY = ["GOOD", "UNCERTAIN", "BAD"] as const;
+const COLORS = ["preto", "vermelho", "azul"] as const;
+const MES_STEPS = ["moved-in", "started", "finished", "moved-out", "completed"] as const;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -38,7 +43,8 @@ function checkData(type: string, d: Record<string, unknown>): string | null {
   switch (type) {
     case "machine.telemetry":
       if (!oneOf(MACHINE_STATUS, d.status)) return "status inválido";
-      if (!oneOf(MODES, d.mode)) return "mode inválido";
+      // mode pode faltar (o contrato-global.ts não informa): a tela mostra "modo não informado"
+      if (d.mode !== undefined && !oneOf(MODES, d.mode)) return "mode inválido";
       if (!isBool(d.emergencyActive) || !isBool(d.safetyInterlockOk)) return "flags de segurança ausentes";
       if (!optNum(d.cycleTimeMs)) return "cycleTimeMs inválido";
       if (!Array.isArray(d.alarmCodes) || !d.alarmCodes.every((a) => typeof a === "string")) return "alarmCodes inválido";
@@ -71,6 +77,14 @@ function checkData(type: string, d: Record<string, unknown>): string | null {
       const p = d.pallet;
       if (p !== undefined && (!isObj(p) || !isNum(p.currentCount) || !isNum(p.capacity) || !optNum(p.occupiedSlots))) return "pallet inválido";
       if (!optNum(d.approvedTotal) || !optNum(d.rejectedTotal)) return "extras v0.2 inválidos";
+      if (d.slots !== undefined) {
+        if (!Array.isArray(d.slots)) return "slots inválido";
+        for (const sl of d.slots) {
+          if (!isObj(sl) || !isNum(sl.position) || sl.position < 1) return "slot sem posição";
+          if (sl.color !== undefined && !oneOf(COLORS, sl.color)) return "cor de bloco inválida";
+          if (!optStr(sl.orderCode)) return "orderCode inválido";
+        }
+      }
       return null;
     }
     case "command.requested":
@@ -86,6 +100,35 @@ function checkData(type: string, d: Record<string, unknown>): string | null {
       if (!optNum(d.latencyMs)) return "latencyMs inválido";
       if (d.lastTelemetryAt !== undefined && !isIso(d.lastTelemetryAt)) return "lastTelemetryAt inválido";
       return null;
+    case "mes.metrics": {
+      for (const k of ["criadas", "emProducao", "concluidas"]) if (!isNum(d[k]) || (d[k] as number) < 0) return `${k} inválido`;
+      if (!optNum(d.concluidasUltimaHora)) return "concluidasUltimaHora inválido";
+      if (!isObj(d.cicloMedianoMs)) return "cicloMedianoMs ausente";
+      for (const [k, v] of Object.entries(d.cicloMedianoMs)) {
+        if (!["1", "2", "3", "4"].includes(k)) return `estação inválida em cicloMedianoMs: ${k}`;
+        if (v !== null && (!isNum(v) || v < 0)) return `ciclo inválido na estação ${k}`;
+      }
+      if (d.leadTimeMedianoMs !== undefined && d.leadTimeMedianoMs !== null && !isNum(d.leadTimeMedianoMs)) return "leadTimeMedianoMs inválido";
+      return null;
+    }
+    case "mes.orders": {
+      if (!Array.isArray(d.orders)) return "orders precisa ser uma lista";
+      for (const o of d.orders) {
+        if (!isObj(o) || !isStr(o.code)) return "pedido sem código";
+        if (![1, 2, 3].includes(o.statusId as number)) return `statusId inválido em ${String(o.code)}`;
+        if (o.colors !== undefined && (!Array.isArray(o.colors) || !o.colors.every((c) => oneOf(COLORS, c)))) return `cores inválidas em ${String(o.code)}`;
+        if (o.color !== undefined && !oneOf(COLORS, o.color)) return `cor inválida em ${String(o.code)}`;
+        if (!optNum(o.position) || !optNum(o.floors)) return `posição/andares inválidos em ${String(o.code)}`;
+        if (o.dueDate !== undefined && !isIso(o.dueDate)) return `dueDate inválido em ${String(o.code)}`;
+      }
+      return null;
+    }
+    case "mes.order-event":
+      if (![1, 2, 3, 4].includes(d.componentId as number)) return "componentId inválido";
+      if (!oneOf(MES_STEPS, d.step)) return "step inválido";
+      if (!isStr(d.trackingCode)) return "trackingCode ausente";
+      if (!isIso(d.at)) return "at não é ISO 8601";
+      return null;
     default:
       return `tipo desconhecido: ${type}`;
   }
@@ -99,7 +142,9 @@ export function validateEvent(raw: unknown): ValidationResult {
   if (!isIso(raw.timestamp)) return { ok: false, reason: "timestamp não é ISO 8601" };
   if (raw.source !== "mock" && raw.source !== "gateway") return { ok: false, reason: "source inválido" };
   if (!isObj(raw.data)) return { ok: false, reason: "data ausente" };
+  if (raw.origin !== undefined && !oneOf(ORIGINS, raw.origin)) return { ok: false, reason: `origin inválida: ${String(raw.origin)}` };
+  if (raw.quality !== undefined && !oneOf(QUALITY, raw.quality)) return { ok: false, reason: `quality inválida: ${String(raw.quality)}` };
   const err = checkData(raw.type, raw.data);
   if (err) return { ok: false, reason: `${raw.type}: ${err}` };
-  return { ok: true, event: raw as unknown as Smart40Event };
+  return { ok: true, event: raw as unknown as ConsoleEvent };
 }

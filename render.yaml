@@ -1,0 +1,23 @@
+# Blueprint do Render: cria a API MES e o banco PostgreSQL de uma vez (Render → New → Blueprint).
+services:
+  - type: web
+    name: smart40-api-mes
+    runtime: node
+    rootDir: api-mes
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /saude
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: smart40-mes-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        sync: false # preencher no painel: a URL da Vercel do App Shell e a nossa
+      - key: API_TOKEN
+        generateValue: true # o Render inventa; passe para quem grava eventos (agente local / Node-RED)
+databases:
+  - name: smart40-mes-db
+    plan: free
+    databaseName: mes
