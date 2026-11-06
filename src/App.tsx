@@ -76,6 +76,11 @@ export function App({ bus, standalone }: AppProps) {
   const canCommand = !blockReason;
   const lastAt = state.machine ? new Date(state.machine.at).toISOString() : null;
   const simulated = !state.machine || state.machine.origin === "simulado";
+  // Caminho A publicado sem a URL do broker: ainda não há telemetria, mas a API MES funciona
+  const semBroker = standalone?.fonte === "nuvem" && !standalone.wsUrl;
+  const nota = !state.machine
+    ? semBroker ? "Aguardando o broker do Grupo 1. Nenhum comando chega à máquina." : "Aguardando dados da máquina. Nenhum comando chega à máquina."
+    : simulated ? "Dados simulados. Nenhum comando chega à máquina." : "Dados reais da mesa. Console somente leitura.";
 
   return (
     <div className="expedicao-oee-scope exp:relative exp:isolate exp:flex exp:min-h-full exp:flex-col exp:overflow-hidden exp:px-4 exp:pt-4 exp:pb-4 exp:lg:h-[100dvh] exp:lg:px-6">
@@ -86,6 +91,11 @@ export function App({ bus, standalone }: AppProps) {
         <div role="alert" className="exp:relative exp:mb-3 exp:flex exp:flex-wrap exp:items-baseline exp:gap-x-4 exp:rounded-xl exp:border-2 exp:border-white/60 exp:bg-smart-danger exp:px-5 exp:py-2 exp:text-white">
           <p className="exp:text-lg exp:font-bold">Parada de emergência acionada</p>
           <p className="exp:text-sm exp:font-bold exp:opacity-90">Comandos bloqueados até o reset na IHM. Este aviso não substitui o botão físico.</p>
+        </div>
+      ) : semBroker ? (
+        <div role="status" className="exp:relative exp:mb-3 exp:flex exp:flex-wrap exp:items-baseline exp:gap-x-4 exp:rounded-xl exp:border-2 exp:border-ihm-field exp:bg-black/30 exp:px-5 exp:py-2">
+          <p className="exp:font-bold exp:text-white">Aguardando o broker do Grupo 1</p>
+          <p className="exp:text-sm exp:font-bold exp:text-ihm-text2">Máquina e robô aparecem quando o agente local estiver publicando. Pedidos e concluídos já vêm da API MES.</p>
         </div>
       ) : conn === "DISCONNECTED" ? (
         <div role="alert" className="exp:relative exp:mb-3 exp:flex exp:flex-wrap exp:items-baseline exp:gap-x-4 exp:rounded-xl exp:border-2 exp:border-smart-danger exp:bg-black/30 exp:px-5 exp:py-2">
@@ -110,12 +120,12 @@ export function App({ bus, standalone }: AppProps) {
             ))}
           </nav>
           <div className="exp:flex exp:items-center exp:gap-2 exp:text-sm exp:font-bold exp:lg:mt-2" title={state.latencyMs !== undefined ? `Latência ${state.latencyMs} ms` : undefined}>
-            <Dot tone={CONN[conn].tone} />
-            <span className="exp:text-white">{CONN[conn].label}</span>
+            <Dot tone={semBroker ? "inativo" : CONN[conn].tone} />
+            <span className="exp:text-white">{semBroker ? "Sem broker" : CONN[conn].label}</span>
           </div>
           {lastAt ? <p className="exp:text-xs exp:font-bold exp:text-ihm-text2">Atualizado às {fmtTime(lastAt)}</p> : null}
           <div className="exp:hidden exp:lg:mt-auto exp:lg:block">
-            <IhmNote>{simulated ? "Dados simulados. Nenhum comando chega à máquina." : "Dados reais da mesa. Console somente leitura."}</IhmNote>
+            <IhmNote>{nota}</IhmNote>
           </div>
         </aside>
 
@@ -148,7 +158,7 @@ export function App({ bus, standalone }: AppProps) {
       </div>
 
       <div className="exp:relative exp:mt-3 exp:lg:hidden">
-        <IhmNote>{simulated ? "Dados simulados. Nenhum comando chega à máquina." : "Dados reais da mesa. Console somente leitura."}</IhmNote>
+        <IhmNote>{nota}</IhmNote>
       </div>
 
       {standalone ? <SimPanel standalone={standalone} /> : null}

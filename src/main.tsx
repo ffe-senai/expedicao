@@ -22,7 +22,10 @@ const fonte: StandaloneInfo["fonte"] = pedido === "professor" || pedido === "mes
 const wsUrl = import.meta.env.VITE_SMART40_WS_URL || DEFAULT_WS_URL;
 // o token do gateway fica no .env (não vai para o GitHub); sem ele, o modo mesa avisa e não conecta
 const gatewayUrl = import.meta.env.VITE_SMART40_GATEWAY_URL;
-const brokerUrl = import.meta.env.VITE_SMART40_BROKER_URL || "ws://localhost:8090?token=unidade1-grupo5";
+// sem a URL do broker: no computador usa o broker local de teste; publicado (Vercel), não inventa endereço —
+// a tela mostra "aguardando o broker do Grupo 1" em vez de ficar acusando conexão perdida
+const brokerLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+const brokerUrl = import.meta.env.VITE_SMART40_BROKER_URL || (brokerLocal ? "ws://localhost:8090?token=unidade1-grupo5" : undefined);
 
 const mock = fonte === "interno" ? new MockProducer() : undefined;
 const bridge =
@@ -30,7 +33,7 @@ const bridge =
     ? new WsBridge(wsUrl)
     : fonte === "mesa" && gatewayUrl
       ? new WsBridge(gatewayUrl, window, "contrato")
-      : fonte === "nuvem"
+      : fonte === "nuvem" && brokerUrl
         ? new WsBridge(brokerUrl) // o broker manda o pacote do contrato-global.ts: o tradutor de telemetria entende
         : undefined;
 const standalone: StandaloneInfo = { fonte, mock, wsUrl: bridge?.url };
