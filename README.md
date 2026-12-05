@@ -131,6 +131,12 @@ Segue o README do repositório `ffe-senai/estacao-smart` (v1.0.0):
 | Scripts `check` e `build`, lockfile na raiz | `npm run check` (tipagem) e `npm run build` geram `dist/remoteEntry.js` |
 | CORS no deploy de desenvolvimento | `vercel.json` libera `Access-Control-Allow-Origin: *` e `no-cache` no `remoteEntry.js` |
 
+No repositório `ffe-senai/estacao-smart`, este repositório entra como submódulo na pasta `expedicao/` (passo 1 do README de lá, feito numa branch `feat/*`, nunca direto na `dev` ou `prod`):
+
+```bash
+git submodule add https://github.com/ffe-senai/expedicao.git expedicao
+```
+
 Variável do grupo no App Shell: `G5_ENTRY`.
 - Local: `G5_ENTRY="http://localhost:8084/remoteEntry.js"` em `app-shell/.env` (rodar `npm run build && npm run preview`).
 - Desenvolvimento: `G5_ENTRY="https://expedicao-nu.vercel.app/remoteEntry.js"`.
@@ -161,10 +167,10 @@ src/
   mocks/       simulador determinístico e fixtures (ordens, ciclo ideal HIPOTÉTICO)
   domain/      OEE, narrador (evento → frase), estado (reducer) e hook
   components/  telas (inclui ChartsPanel, com os gráficos)
+  App.tsx            console
+  main.tsx           entrada do modo isolado
+  ModuleBridge.tsx   entrada do Module Federation (expose "."): bridge React 19, CSS do grupo e proteção contra falhas
 tools/         simulador do professor (mock_server_smart40.cjs)
-  App.tsx                    console
-  main.tsx                   entrada do modo isolado
-  ModuleBridge.tsx     entrada do Module Federation (expose ".")
 ```
 
 ## Pendências para validar com o responsável técnico
