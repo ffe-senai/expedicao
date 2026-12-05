@@ -3,7 +3,7 @@
 Micro-frontend do **Grupo 5** da Planta N2: acompanha o processo inteiro, narra o que acontece em frases simples e mostra os resultados da expedição (OEE, ritmo, refugo, magazine, pedidos).
 **Somente dados simulados.** Nenhum comando chega ao CLP, ao robô ou à esteira. Todo comando sai com `simulation: true`.
 
-Stack: **React 18 + TypeScript + Vite + Tailwind CSS v4 + Recharts**, integrável ao App Shell por **Single-SPA** (`single-spa-react`).
+Stack: **React 19 + TypeScript + Vite + Tailwind CSS v4 + Recharts**, integrado ao App Shell por **Module Federation** (`@module-federation/vite` + `@module-federation/bridge-react/v19`).
 
 ## Sprint 2: o que entrou
 
@@ -40,7 +40,7 @@ No Codespaces ou com o simulador no Render, crie um arquivo `.env` com a URL pú
 
 Cada `git push` na `main` roda os testes, gera o build e publica. Antes do primeiro push, cadastre em **Settings → Secrets and variables → Actions** do repositório: `VERCEL_TOKEN`, `VERCEL_ORG_ID` e `VERCEL_PROJECT_ID`.
 
-O build publica duas coisas: a tela isolada (`/`) e o módulo para o App Shell (`/smart40-expedicao-oee.js`, com CORS liberado no `vercel.json`).
+O build publica duas coisas: a tela isolada (`/`) e o módulo para o App Shell (`/remoteEntry.js`, com CORS liberado no `vercel.json`).
 
 ## Como rodar
 
@@ -53,7 +53,7 @@ npm test           # testes unitários (Vitest)
 npm run lint       # checagem de tipos (tsc)
 npm run simulador  # simulador WebSocket do professor (porta 8080)
 npm run build      # tela isolada + módulo do Shell, tudo na pasta dist/
-npm run build:mfe  # só o módulo para o App Shell (dist-mfe/smart40-expedicao-oee.js)
+npm run check      # tipagem (o CI do estacao-smart roda check e build a cada PR)
 ```
 
 ## Dados reais da mesa (gateway somente leitura)
@@ -111,32 +111,32 @@ A proposta de contrato v0.2 (`src/contracts/proposta-g5-v0.2.ts`) foi atualizada
 - **Contrato v0.1 sem alterações** (`src/contracts/contrato-smart40-v0.1.ts`). Os extras da proposta v0.2 são opcionais. Sem eles a tela mostra `N/D`, nunca zero.
 - **Payload inválido é descartado e registrado no feed**, sem travar a tela (`src/bus/validate.ts`).
 - **Leitura de QR repetida não conta duas vezes.** A deduplicação usa `eventId` e `pieceId`.
-- **Sem telemetria por mais de 3 s, a tela marca "DADO VENCIDO".** Desconectado, o módulo mostra um aviso e mantém os últimos valores.
+- **Sem telemetria por mais de 5 s, a tela marca "DADO VENCIDO".** Desconectado, o módulo mostra um aviso e mantém os últimos valores.
 - **Comandos ficam bloqueados** com o módulo desconectado, com dado vencido ou em emergência. Comando sem resposta vira `TIMEOUT` depois de 3 s.
 - **Tailwind sem preflight e com prefixo `exp:`.** O CSS do grupo não altera a página dos outros módulos, e as cores vêm do `theme.css` (`exp:bg-smart-surface` etc.).
-- **No `unmount`**, o módulo remove listeners, relógio e o `<style>` que injetou.
+- **Ao desmontar**, o módulo remove listeners, relógio e o `<style>` que injetou.
+- **OEE com faixa de cor e texto** (Sprint 3): verde Excelente a partir de 85%, amarelo Atenção de 70% a 84%, vermelho Crítico abaixo de 70%.
+- **Chave de modo simulado só em desenvolvimento** (Sprint 3): o botão Simulador não existe na versão publicada.
 
-## Integração com o App Shell (Grupo 1)
+## Integração com o App Shell (Module Federation)
 
-```json
-{ "imports": { "@smart40/expedicao-oee": "http://localhost:8084/smart40-expedicao-oee.js" } }
-```
+Segue o README do repositório `ffe-senai/estacao-smart` (v1.0.0):
 
-Depois do deploy, o Grupo 1 troca o endereço pela URL da Vercel: `https://<nosso-projeto>.vercel.app/smart40-expedicao-oee.js`.
+| Regra | Como está aqui |
+| --- | --- |
+| `name: "smart40"`, `filename: "remoteEntry.js"` | `vite.config.ts` |
+| `exposes: { ".": "./src/ModuleBridge.tsx" }` | `src/ModuleBridge.tsx` usa `createBridgeComponent` de `@module-federation/bridge-react/v19` |
+| Sem `shared` | O módulo roda com o próprio React 19, isolado pelo bridge |
+| `base: "./"` | Imagens e assets carregam do domínio do módulo |
+| Scripts `check` e `build`, lockfile na raiz | `npm run check` (tipagem) e `npm run build` geram `dist/remoteEntry.js` |
+| CORS no deploy de desenvolvimento | `vercel.json` libera `Access-Control-Allow-Origin: *` e `no-cache` no `remoteEntry.js` |
 
-O módulo escuta os eventos do contrato (`smart40:machine.telemetry` etc.) **e** o pacote do simulador do professor repassado como `smart40:telemetria`, como no código do Grupo 1 no PDF da Sprint 2. Funciona com qualquer um dos dois.
+Variável do grupo no App Shell: `G5_ENTRY`.
+- Local: `G5_ENTRY="http://localhost:8084/remoteEntry.js"` em `app-shell/.env` (rodar `npm run build && npm run preview`).
+- Desenvolvimento: `G5_ENTRY="https://expedicao-nu.vercel.app/remoteEntry.js"`.
+- Produção: automático, `https://g5.ffe-senai.com.br/remoteEntry.js`.
 
-Para servir o módulo localmente: `npm run build:mfe && npx vite preview --outDir dist-mfe --port 8084`.
-
-```js
-registerApplication({
-  name: "@smart40/expedicao-oee",
-  app: () => System.import("@smart40/expedicao-oee"),
-  activeWhen: ["/expedicao"],
-});
-```
-
-Pedido ao Grupo 1: o módulo pode montar depois que o Shell publicou `connection.state`. Por isso, o Shell deve republicar o último estado quando um módulo monta, ou mandar um heartbeat. Enquanto isso não acontece, o módulo considera a conexão ativa assim que recebe telemetria.
+Dentro do Shell o módulo não tem simulador: ele escuta o barramento `smart40:<tipo>` e também o pacote `smart40:telemetria` (formato `contrato-global.ts`). O `<style>` do grupo é injetado ao montar e removido ao desmontar.
 
 ## Roteiro de testes com o simulador local (seção 7 do runbook)
 
@@ -164,7 +164,7 @@ src/
 tools/         simulador do professor (mock_server_smart40.cjs)
   App.tsx                    console
   main.tsx                   entrada do modo isolado
-  smart40-expedicao-oee.tsx  lifecycles do Single-SPA
+  ModuleBridge.tsx     entrada do Module Federation (expose ".")
 ```
 
 ## Pendências para validar com o responsável técnico

@@ -1,32 +1,33 @@
 {
   "name": "@smart40/expedicao-oee",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "SMART 4.0 · Grupo 5 · Console de Produção (Expedição & OEE) — Sprint 2",
+  "description": "SMART 4.0 · Grupo 5 · Console de Produção (Expedição & OEE) — módulo Module Federation do App Shell",
   "type": "module",
   "engines": {
     "node": ">=20.19"
   },
   "scripts": {
     "dev": "vite --port 8084",
-    "build": "tsc -b && vite build && vite build --mode mfe --outDir dist --emptyOutDir false",
-    "build:mfe": "tsc -b && vite build --mode mfe",
+    "build": "tsc -b && vite build",
+    "check": "tsc -b --noEmit",
+    "lint": "tsc -b --noEmit",
     "preview": "vite preview --port 8084",
-    "simulador": "node tools/mock_server_smart40.cjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "tsc -b --noEmit"
+    "simulador": "node tools/mock_server_smart40.cjs"
   },
   "dependencies": {
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "recharts": "^2.15.4",
-    "single-spa-react": "^6.0.2"
+    "@module-federation/bridge-react": "^2.9.7",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^2.15.4"
   },
   "devDependencies": {
+    "@module-federation/vite": "^1.25.3",
     "@tailwindcss/vite": "^4.1.0",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^5.0.0",
     "jsdom": "^25.0.1",
     "tailwindcss": "^4.1.0",
